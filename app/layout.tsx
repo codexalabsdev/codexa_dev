@@ -2,9 +2,9 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 export const metadata: Metadata = {
-  title: 'Codexa — Gestão inteligente para software houses',
-  description: 'Plataforma Codexa para gestão comercial, operacional, financeira e administrativa.',
-  generator: 'v0.app',
+  title: 'Codexa — Software House',
+  description: 'Desenvolva sua ideia com a Codexa Software House!',
+  generator: 'Rafiki Dev (github.com/ikifars)',
   icons: {
     icon: '/codexa-logo.png',
     apple: '/codexa-logo.png',
