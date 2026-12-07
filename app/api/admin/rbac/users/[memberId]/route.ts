@@ -174,7 +174,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ mem
     if (deleteMemberError) throw deleteMemberError
 
     if (member.user_id) {
-      const { error: deleteAuthError } = await actor.supabase.auth.admin.deleteUser(member.user_id)
+      const { error: deleteAuthError } = await actor.supabase.auth.admin.deleteUser(member.user_id, true)
       if (deleteAuthError) {
         const { error: restoreError } = await actor.supabase.from('team_members').insert({ id: member.id, user_id: member.user_id, full_name: member.full_name, email: member.email, job_title: member.job_title, department: member.department, joined_on: member.joined_on, role_name: member.role_name, status: member.status })
         if (restoreError) console.error('Team member restore after auth deletion failure failed:', restoreError.message)

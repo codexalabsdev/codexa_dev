@@ -1,10 +1,13 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowUpRight, Blocks, ChevronRight, Code2, ShieldCheck, Sparkles, Workflow } from 'lucide-react'
+import { ArrowUpRight, Blocks, ChevronRight, Code2, ExternalLink, ShieldCheck, Sparkles, Workflow } from 'lucide-react'
 import { PublicClientContacts } from '@/components/public-client-contacts'
 import { LoginTerminal } from '@/components/login-terminal'
+import { parseLandingPortfolioProjects, type LandingPortfolioProject } from '@/lib/landing-portfolio'
+import { createClient } from '@/lib/supabase/client'
 
 const services = [
   { icon: Code2, title: 'Sites que convertem', description: 'Landing pages e sites institucionais rápidos, estratégicos e desenhados para transformar atenção em oportunidade.' },
@@ -12,13 +15,51 @@ const services = [
   { icon: Blocks, title: 'Automação e integrações', description: 'Conectamos suas ferramentas e automatizamos processos para sua equipe ganhar tempo e previsibilidade.' },
 ]
 
-const portfolio = [
-  { label: 'Produto digital', title: 'Plataforma de gestão para times em crescimento', description: 'Um ecossistema web modular para centralizar operação, indicadores e decisões.', accent: 'from-cyan-300/30 to-blue-500/5' },
-  { label: 'Presença digital', title: 'Marca posicionada para vender mais', description: 'Site institucional com narrativa, performance e jornadas pensadas para conversão.', accent: 'from-violet-300/30 to-fuchsia-500/5' },
-  { label: 'Automação', title: 'Processos conectados sem planilhas', description: 'Integrações que transformam tarefas manuais em fluxos simples e rastreáveis.', accent: 'from-emerald-300/25 to-cyan-500/5' },
+const portfolio: LandingPortfolioProject[] = [
+  // {
+  //   title: 'Nome do projeto',
+  //   category: 'Web app',
+  //   description: 'O que o projeto resolve e qual foi o resultado.',
+  //   preview: '/portfolio/projeto.gif',
+  //   repositoryUrl: 'https://github.com/seu-usuario/seu-repositorio',
+  //   liveUrl: 'https://seu-projeto.com',
+  //   technologies: ['Next.js', 'TypeScript'],
+  // },
 ]
 
 export function PublicLanding() {
+  const [portfolioProjects, setPortfolioProjects] = useState(portfolio)
+
+  useEffect(() => {
+    let active = true
+
+    async function loadPortfolio() {
+      const { data, error } = await createClient()
+        .from('landing_portfolio_settings')
+        .select('projects')
+        .eq('id', 1)
+        .maybeSingle()
+
+      if (!active) return
+      if (error) {
+        console.error('Landing portfolio load failed:', error.message)
+        return
+      }
+
+      if (data) {
+        const configuredProjects = parseLandingPortfolioProjects(data.projects)
+        if (!configuredProjects) {
+          console.error('Landing portfolio data has an invalid format.')
+          return
+        }
+        if (configuredProjects.length > 0) setPortfolioProjects([...portfolio, ...configuredProjects])
+      }
+    }
+
+    void loadPortfolio()
+    return () => { active = false }
+  }, [])
+
   return (
     <main className="landing-page relative min-h-screen overflow-x-clip overflow-y-hidden bg-[#07090d] text-slate-100">
       <LoginTerminal />
@@ -77,7 +118,62 @@ export function PublicLanding() {
 
         <section id="servicos" className="scroll-mt-20 border-t border-white/[0.08] py-24"><div className="grid gap-12 lg:grid-cols-[0.75fr_1.25fr]"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">O que fazemos</p><h2 className="mt-4 max-w-md text-3xl font-semibold tracking-[-0.04em] text-white sm:text-5xl">Da primeira ideia à operação que sustenta o crescimento.</h2></div><div className="grid gap-3 sm:grid-cols-3">{services.map((service) => { const Icon = service.icon; return <article key={service.title} className="group rounded-2xl border border-white/10 bg-white/[0.025] p-5 transition hover:-translate-y-1 hover:border-cyan-300/30 hover:bg-white/[0.05]"><Icon className="size-5 text-cyan-300" /><h3 className="mt-12 text-sm font-semibold text-white">{service.title}</h3><p className="mt-3 text-xs leading-5 text-slate-500">{service.description}</p></article> })}</div></div></section>
 
-        <section id="portfolio" className="scroll-mt-20 border-y border-white/[0.08] py-24"><div className="flex flex-col justify-between gap-8 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Portfólio em movimento</p><h2 className="mt-4 max-w-2xl text-3xl font-semibold tracking-[-0.04em] text-white sm:text-5xl">Projetos que tiram negócios do lugar.</h2></div><p className="max-w-sm text-sm leading-6 text-slate-500">Cada entrega combina estratégia, design e engenharia para resolver um problema de verdade.</p></div><div className="mt-12 grid gap-4 lg:grid-cols-3">{portfolio.map((project, index) => <article key={project.title} className={`group relative min-h-72 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${project.accent} p-6 transition hover:-translate-y-1 hover:border-cyan-300/40`}><div className="absolute inset-x-6 top-6 h-28 rounded-xl border border-white/10 bg-[#0b1119]/70 p-3 opacity-80 transition group-hover:scale-[1.02]"><div className="flex gap-1.5"><span className="size-1.5 rounded-full bg-cyan-300" /><span className="size-1.5 rounded-full bg-white/20" /><span className="size-1.5 rounded-full bg-white/20" /></div><div className="mt-5 grid grid-cols-4 gap-2"><span className="h-2 rounded bg-white/15" /><span className="col-span-2 h-2 rounded bg-cyan-300/45" /><span className="h-2 rounded bg-white/10" /></div><div className="mt-2 grid grid-cols-3 gap-2"><span className="col-span-2 h-8 rounded bg-white/10" /><span className="h-8 rounded bg-violet-300/30" /></div></div><div className="relative mt-36"><span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-200">0{index + 1} · {project.label}</span><h3 className="mt-3 text-lg font-semibold leading-tight text-white">{project.title}</h3><p className="mt-2 text-xs leading-5 text-slate-400">{project.description}</p></div></article>)}</div></section>
+        <section id="portfolio" className="scroll-mt-20 border-y border-white/[0.08] py-24">
+          <div className="flex flex-col justify-between gap-8 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Portfólio</p>
+              <h2 className="mt-4 max-w-2xl text-3xl font-semibold tracking-[-0.04em] text-white sm:text-5xl">Projetos que tiram negócios do lugar.</h2>
+            </div>
+            <p className="max-w-sm text-sm leading-6 text-slate-500">Conheça alguns projetos, veja como foram construídos e explore cada resultado de perto.</p>
+          </div>
+          {portfolioProjects.length > 0 ? (
+            <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {portfolioProjects.map((project, index) => (
+                <article key={project.title} className="group overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] transition hover:-translate-y-1 hover:border-cyan-300/35 hover:bg-white/[0.04]">
+                  <div className="relative aspect-[16/10] overflow-hidden border-b border-white/10 bg-gradient-to-br from-cyan-300/15 via-[#101722] to-violet-400/10">
+                    {project.preview ? (
+                      <Image src={project.preview} alt={`Prévia do projeto ${project.title}`} fill unoptimized sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw" className="object-cover transition duration-500 group-hover:scale-[1.03]" />
+                    ) : (
+                      <div className="absolute inset-0 grid place-items-center">
+                        <div className="flex size-16 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1119]/70 shadow-xl">
+                          <Code2 className="size-7 text-cyan-200" />
+                        </div>
+                      </div>
+                    )}
+                    <span className="absolute left-4 top-4 rounded-full border border-white/15 bg-[#07090d]/75 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-100 backdrop-blur">{project.category}</span>
+                  </div>
+                  <div className="p-5">
+                    <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-500">Projeto {String(index + 1).padStart(2, '0')}</span>
+                    <h3 className="mt-2 text-lg font-semibold leading-tight text-white">{project.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-slate-400">{project.description}</p>
+                    {project.technologies && project.technologies.length > 0 && (
+                      <ul className="mt-4 flex flex-wrap gap-2" aria-label={`Tecnologias usadas em ${project.title}`}>
+                        {project.technologies.map((technology) => <li key={technology} className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] text-slate-400">{technology}</li>)}
+                      </ul>
+                    )}
+                    {(project.repositoryUrl || project.liveUrl) && (
+                      <div className="mt-5 flex flex-wrap gap-2 border-t border-white/[0.08] pt-4">
+                        {project.repositoryUrl && <a href={project.repositoryUrl} target="_blank" rel="noopener noreferrer" aria-label={`Ver código de ${project.title} no GitHub`} className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-white/25 hover:text-white"><Code2 className="size-3.5" /> Código</a>}
+                        {project.liveUrl && <a href={project.liveUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir demonstração de ${project.title}`} className="inline-flex items-center gap-2 rounded-full bg-cyan-300 px-3 py-2 text-xs font-semibold text-[#071016] transition hover:bg-cyan-200">Ver projeto <ExternalLink className="size-3.5" /></a>}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-12 overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-cyan-300/[0.08] via-white/[0.025] to-violet-300/[0.07] p-8 sm:p-12">
+              <div className="mx-auto max-w-xl text-center">
+                <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-cyan-200/20 bg-cyan-200/[0.08]">
+                  <Code2 className="size-6 text-cyan-200" />
+                </div>
+                <h3 className="mt-5 text-xl font-semibold text-white sm:text-2xl">Seu próximo projeto pode estar aqui.</h3>
+                <p className="mt-3 text-sm leading-6 text-slate-400">Estamos preparando esta vitrine. Em breve, você poderá explorar nossos projetos, ver prévias e acessar o código e as demonstrações.</p>
+                <a href="#contato" className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-cyan-300/40 hover:bg-white/[0.08]">Vamos criar algo juntos <ArrowUpRight className="size-3.5" /></a>
+              </div>
+            </div>
+          )}
+        </section>
 
         <PublicClientContacts />
 
