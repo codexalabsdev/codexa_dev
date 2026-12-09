@@ -85,7 +85,7 @@ export function PublicLanding() {
         <section className="grid min-h-0 items-center gap-12 py-16 sm:py-20 lg:min-h-[650px] lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
           <div className="max-w-3xl">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-cyan-300/20 bg-cyan-300/[0.06] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.13em] text-cyan-200">
-              <Sparkles className="size-3.5" /> Engenharia para negócios ambiciosos
+              Engenharia para negócios ambiciosos
             </div>
             <h1 className="max-w-4xl text-[2.65rem] font-semibold leading-[1.02] tracking-[-0.055em] text-white sm:text-7xl lg:text-[5.8rem]">Ideias fortes merecem uma presença <span className="landing-gradient-text">à altura.</span></h1>
             <p className="mt-8 max-w-xl text-base leading-7 text-slate-400 sm:text-lg">A Codexa cria sites, sistemas e automações que ajudam negócios ambiciosos a vender melhor, operar com clareza e crescer com tecnologia.</p>
@@ -93,7 +93,7 @@ export function PublicLanding() {
               <a href="#contato" className="group inline-flex items-center gap-3 rounded-full bg-cyan-300 px-5 py-3 text-sm font-semibold text-[#071016] transition hover:bg-cyan-200">Comece um projeto <ArrowUpRight className="size-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" /></a>
               <a href="#portfolio" className="inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-medium text-slate-300 transition hover:text-white">Ver portfólio <ChevronRight className="size-4" /></a>
             </div>
-            <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-[11px] uppercase tracking-[0.13em] text-slate-500"><span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-300" /> Produto e operação</span><span>Brasil · remoto</span><span>Desde 2020</span></div>
+            <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-[11px] uppercase tracking-[0.13em] text-slate-500"><span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-300" /> Produto e operação</span><span>Brasil · Remoto</span><span>Desde 2026</span></div>
           </div>
 
           <div className="relative mx-auto w-full max-w-[31rem] lg:ml-auto">
