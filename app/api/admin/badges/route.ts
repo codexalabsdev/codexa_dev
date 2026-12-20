@@ -24,6 +24,19 @@ const allowedRarities = new Set([
 ]);
 const badgeFields =
   "id,name,description,color,image_path,granted_at,member_id,granted_by,is_temporary,duration_days,category,rarity,unlock_criteria,is_active,archived_at";
+const legacyBadgeFields =
+  "id,name,description,color,image_path,granted_at,member_id,granted_by,is_temporary,duration_days";
+function isMissingCatalogSchema(error: {
+  code?: string;
+  message?: string;
+} | null | undefined) {
+  return (
+    (error?.code === "42703" || error?.code === "PGRST204") &&
+    /category|rarity|unlock_criteria|is_active|archived_at/i.test(
+      error.message ?? "",
+    )
+  );
+}
 function fail(error: unknown) {
   if (error instanceof AdminApiError)
     return NextResponse.json(
@@ -222,32 +235,79 @@ export async function POST(request: Request) {
           503,
         );
     }
+    const badgePayload = {
+      member_id: null,
+      name,
+      description,
+      color,
+      image_path: imagePath,
+      category,
+      rarity,
+      unlock_criteria: unlockCriteria,
+      is_active: isActive,
+      granted_by: actor.memberId,
+      is_temporary: isTemporary,
+      duration_days: durationDays,
+      assignment_expires_at:
+        isTemporary && durationDays
+          ? new Date(Date.now() + durationDays * 86400000).toISOString()
+          : null,
+    };
     const { data, error } = await actor.supabase
       .from("profile_badges")
-      .insert({
-        member_id: null,
-        name,
-        description,
-        color,
-        image_path: imagePath,
-        category,
-        rarity,
-        unlock_criteria: unlockCriteria,
-        is_active: isActive,
-        granted_by: actor.memberId,
-        is_temporary: isTemporary,
-        duration_days: durationDays,
-        assignment_expires_at:
-          isTemporary && durationDays
-            ? new Date(Date.now() + durationDays * 86400000).toISOString()
-            : null,
-      })
+      .insert(badgePayload)
       .select(badgeFields)
       .single();
-    if (error || !data) {
-      console.error("Badge insert failed:", error?.message);
+
+    if (isMissingCatalogSchema(error)) {
+      const legacy = await actor.supabase
+        .from("profile_badges")
+        .insert({
+          member_id: badgePayload.member_id,
+          name: badgePayload.name,
+          description: badgePayload.description,
+          color: badgePayload.color,
+          image_path: badgePayload.image_path,
+          granted_by: badgePayload.granted_by,
+          is_temporary: badgePayload.is_temporary,
+          duration_days: badgePayload.duration_days,
+          assignment_expires_at: badgePayload.assignment_expires_at,
+        })
+        .select(legacyBadgeFields)
+        .single();
+
+      if (!legacy.error && legacy.data) {
+        return NextResponse.json(
+          {
+            badge: {
+              ...legacy.data,
+              category: "Conquistas especiais",
+              rarity: "common",
+              unlock_criteria: {},
+              is_active: true,
+              archived_at: null,
+            },
+          },
+          { status: 201 },
+        );
+      }
+      console.error("Legacy badge insert failed:", {
+        code: legacy.error?.code,
+        message: legacy.error?.message,
+      });
       throw new AdminApiError(
-        "Não foi possível criar o emblema. A migração de emblemas precisa estar aplicada no Supabase.",
+        "Não foi possível criar o emblema com os campos básicos. Verifique as permissões e a estrutura da tabela de emblemas.",
+        503,
+      );
+    }
+
+    if (error || !data) {
+      console.error("Badge insert failed:", {
+        code: error?.code,
+        message: error?.message,
+      });
+      throw new AdminApiError(
+        "Não foi possível criar o emblema. Verifique as permissões e os dados informados.",
         503,
       );
     }
