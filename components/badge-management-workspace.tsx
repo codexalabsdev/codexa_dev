@@ -540,7 +540,7 @@ export function BadgeManagementWorkspace() {
                               </button>
                               {optionsOpen && (
                                 <div className="mt-3 flex flex-wrap gap-2">
-                                  {badge.is_active && badge.grant_count > 0 && (
+                                  {badge.is_active && (
                                     <button
                                       type="button"
                                       onClick={() => setSelectedBadge(badge.id)}
