@@ -64,29 +64,37 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     y = 790
     if (continuation) {
       page.drawText(`${labels[type] ?? 'DOCUMENTO'} · CONTINUACAO`, { x: 44, y, size: 11, font: bold, color: primary })
-      page.drawText(safeText(snapshot.document_number, 80), { x: 410, y, size: 9, font: bold, color: primary })
+      const number = safeText(snapshot.document_number, 80)
+      page.drawText(number, { x: 551 - bold.widthOfTextAtSize(number, 9), y, size: 9, font: bold, color: primary })
       y -= 32
     }
   }
-  const text = (value: unknown, x = 44, size = 10, font: typeof regular = regular, color = ink, max = 110) => {
-    const content = safeText(value, max)
-    if (content) page.drawText(content, { x, y, size, font, color })
-  }
-  const paragraph = (value: unknown, x = 52, size = 9, font: typeof regular = regular, color = ink, maxWidth = 480, lineHeight = 13) => {
+  const ensureSpace = (height: number) => { if (y - height < 68) addPage(true) }
+  const wrappedLines = (value: unknown, font: typeof regular, size: number, maxWidth: number) => {
     const words = String(value ?? '').replace(/[\r\t]+/g, ' ').split(/\s+/).filter(Boolean)
+    const result: string[] = []
     let current = ''
     for (const word of words) {
       const candidate = current ? `${current} ${word}` : word
-      if (current && font.widthOfTextAtSize(candidate, size) > maxWidth) {
-        if (y < 65) addPage(true)
-        page.drawText(safeText(current, 500), { x, y, size, font, color })
-        y -= lineHeight
-        current = word
-      } else current = candidate
+      if (current && font.widthOfTextAtSize(candidate, size) > maxWidth) { result.push(current); current = word }
+      else current = candidate
     }
-    if (current) {
-      if (y < 65) addPage(true)
-      page.drawText(safeText(current, 500), { x, y, size, font, color })
+    if (current) result.push(current)
+    return result
+  }
+  const text = (value: unknown, x = 44, size = 10, font: typeof regular = regular, color = ink, max = 110) => {
+    const content = safeText(value, max)
+    const lines = wrappedLines(content, font, size, Math.max(40, 551 - x))
+    lines.forEach((contentLine, index) => {
+      if (index > 0) y -= size + 4
+      ensureSpace(size + 4)
+      page.drawText(contentLine, { x, y, size, font, color })
+    })
+  }
+  const paragraph = (value: unknown, x = 52, size = 9, font: typeof regular = regular, color = ink, maxWidth = 480, lineHeight = 13) => {
+    for (const content of wrappedLines(value, font, size, maxWidth)) {
+      ensureSpace(lineHeight)
+      page.drawText(content, { x, y, size, font, color })
       y -= lineHeight
     }
   }
@@ -103,6 +111,7 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     y -= 27
   }
   const drawItems = (totals: boolean) => {
+    ensureSpace(40)
     page.drawRectangle({ x: 44, y: y - 8, width: 507, height: 23, color: primary })
     page.drawText('DESCRICAO', { x: 52, y, size: 8, font: bold, color: white })
     right('QTD.', 376, 8, bold, white)
@@ -110,17 +119,20 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     right('TOTAL', 543, 8, bold, white)
     y -= 25
     for (const [index, item] of lines.entries()) {
-      if (y < 100) addPage(true)
-      if (index % 2) page.drawRectangle({ x: 44, y: y - 8, width: 507, height: 20, color: pale })
+      const descriptionLines = wrappedLines(item.description, regular, 9, 265)
+      const rowHeight = Math.max(23, descriptionLines.length * 12 + 10)
+      ensureSpace(rowHeight)
+      if (index % 2) page.drawRectangle({ x: 44, y: y - rowHeight + 5, width: 507, height: rowHeight, color: pale })
       const quantity = Math.max(0, Number(item.quantity) || 0)
       const unit = Math.max(0, Number(item.unit_price_cents) || 0)
-      text(item.description, 52, 9, regular, ink, 48)
+      descriptionLines.forEach((content, lineIndex) => page.drawText(content, { x: 52, y: y - lineIndex * 12, size: 9, font: regular, color: ink }))
       right(quantity, 376)
       right(money(unit), 460)
       right(money(unit * quantity), 543, 9, bold)
-      y -= 23
+      y -= rowHeight
     }
     if (totals) {
+      ensureSpace(72)
       y -= 8
       right(`Subtotal: ${money(Number(snapshot.subtotal_cents) || 0)}`, 543, 9)
       y -= 17
@@ -141,19 +153,23 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     const logoBytes = await readFile(join(process.cwd(), 'public', 'codexa-logo.png'))
     const image = await pdf.embedPng(logoBytes)
     const size = image.scale(Math.min(48 / image.width, 48 / image.height))
-    page.drawRectangle({ x: 40, y: y - 49, width: 58, height: 58, color: rgb(0.06, 0.14, 0.23) })
+    page.drawRectangle({ x: 40, y: y - 49, width: 58, height: 58, color: primary })
     page.drawImage(image, { x: 45 + (48 - size.width) / 2, y: y - size.height + 5, width: size.width, height: size.height })
   } catch {
     page.drawRectangle({ x: 40, y: y - 49, width: 58, height: 58, color: primary })
     page.drawText('CODEXA', { x: 44, y: y - 24, size: 9, font: bold, color: white })
   }
-  page.drawText(safeText(issuer.name || 'Codexa', 80), { x: 170, y: y - 7, size: 11, font: bold, color: primary })
-  page.drawText(safeText([issuer.tax_id, issuer.email, issuer.phone, issuer.address].filter(Boolean).join(' · '), 100), { x: 170, y: y - 23, size: 8, font: regular, color: secondary })
+  const headerY = y
+  const issuerName = safeText(issuer.name || 'Codexa', 80)
+  page.drawText(issuerName, { x: 112, y: headerY - 7, size: 11, font: bold, color: primary, maxWidth: 225 })
+  const issuerDetails = [issuer.tax_id, issuer.email, issuer.phone, issuer.address].filter(Boolean).join(' · ')
+  wrappedLines(issuerDetails, regular, 8, 225).slice(0, 4).forEach((content, index) => page.drawText(content, { x: 112, y: headerY - 22 - index * 11, size: 8, font: regular, color: secondary }))
   const title = labels[type] ?? 'DOCUMENTO COMERCIAL'
-  page.drawText(title, { x: 350, y: y - 2, size: 12, font: bold, color: primary })
-  page.drawText(safeText(snapshot.document_number || 'Apos emissao', 40), { x: 350, y: y - 19, size: 9, font: bold, color: primary })
-  page.drawText(new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(new Date(snapshot.issued_at ?? Date.now())), { x: 350, y: y - 34, size: 8, font: regular, color: secondary })
-  y -= 61
+  page.drawText(title, { x: 365, y: headerY - 2, size: 11, font: bold, color: primary, maxWidth: 186 })
+  const documentNumber = safeText(snapshot.document_number || 'Apos emissao', 40)
+  page.drawText(documentNumber, { x: 365, y: headerY - 19, size: 9, font: bold, color: primary, maxWidth: 186 })
+  page.drawText(new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(new Date(snapshot.issued_at ?? Date.now())), { x: 365, y: headerY - 34, size: 8, font: regular, color: secondary })
+  y -= 68
   line(primary)
   y -= 27
 
@@ -173,6 +189,7 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     text(`Data do registro: ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(new Date(snapshot.issued_at ?? Date.now()))}`, 44, 9)
     y -= 22
     if (snapshot.notes) { section('DADOS DO PAGAMENTO E OBSERVACOES'); paragraph(snapshot.notes); y -= 10 }
+    ensureSpace(90)
     y -= 38
     line()
     y -= 17
@@ -209,6 +226,7 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     if (snapshot.description) { paragraph(snapshot.description); y -= 8 }
     section('ITENS COBRADOS')
     drawItems(false)
+    ensureSpace(90)
     page.drawRectangle({ x: 44, y: y - 39, width: 507, height: 57, color: primary })
     page.drawText('VALOR TOTAL DEVIDO', { x: 57, y: y + 1, size: 8, font: bold, color: white })
     page.drawText(money(Number(snapshot.total_cents) || 0), { x: 57, y: y - 25, size: 18, font: bold, color: white })
@@ -230,12 +248,16 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     y -= 8
     section('ATIVIDADES / RECURSOS PREVISTOS')
     for (const [index, item] of lines.entries()) {
-      if (y < 100) addPage(true)
-      text(`${String(index + 1).padStart(2, '0')}  ${item.description}`, 52, 9, regular, ink, 68)
+      const descriptionLines = wrappedLines(`${String(index + 1).padStart(2, '0')}  ${item.description}`, regular, 9, 390)
+      const rowHeight = Math.max(22, descriptionLines.length * 12 + 8)
+      ensureSpace(rowHeight)
+      if (index % 2) page.drawRectangle({ x: 44, y: y - rowHeight + 5, width: 507, height: rowHeight, color: pale })
+      descriptionLines.forEach((content, lineIndex) => page.drawText(content, { x: 52, y: y - lineIndex * 12, size: 9, font: regular, color: ink }))
       right(`Qtd. ${Number(item.quantity) || 0}`, 543, 8, regular, secondary)
-      y -= 22
+      y -= rowHeight
     }
     if (snapshot.notes) { section('OBSERVACOES TECNICAS / CONDICOES'); paragraph(snapshot.notes); y -= 8 }
+    ensureSpace(85)
     y -= 5
     text(`Total estimado: ${money(Number(snapshot.total_cents) || 0)}`, 44, 10, bold, primary)
     y -= 18
@@ -250,7 +272,7 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     text(`Cliente: ${client.name || client.legal_name || 'Nao informado'}`, 44, 9, bold)
     y -= 18
     drawItems(true)
-    if (snapshot.notes) { section('OBSERVACOES'); text(snapshot.notes, 52, 9, regular, ink, 150); y -= 26 }
+    if (snapshot.notes) { section('OBSERVACOES'); paragraph(snapshot.notes, 52, 9, regular, ink, 507, 13); y -= 8 }
   }
 
   for (const pdfPage of pages) {

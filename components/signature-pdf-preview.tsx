@@ -6,12 +6,16 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdf
 
 type SignaturePosition = { x_percent: number; y_percent: number; width_percent: number; height_percent: number }
 type SuggestedPosition = SignaturePosition & { page_number: number }
+type PreviewField = SignaturePosition & { id: string; field_type: 'signature' | 'name' | 'date'; page_number: number }
 type Props = {
   url: string
   pageNumber: number
   position: SignaturePosition
   suggestion: SuggestedPosition | null
   signaturePreview: string
+  fields: PreviewField[]
+  activeFieldId: string
+  activeFieldType: 'signature' | 'name' | 'date'
   canMove: boolean
   onPositionChange: (position: SignaturePosition) => void
   onSuggestion: (position: SuggestedPosition | null) => void
@@ -41,10 +45,7 @@ function findSuggestedPosition(textBoxes: Array<{ left: number; top: number; rig
   return { page_number: pageNumber, x_percent: best.x_percent, y_percent: best.y_percent, width_percent: widthPercent, height_percent: heightPercent }
 }
 
-export function SignaturePdfPreview({ url, pageNumber, position,   suggestion,
-  signaturePreview,
-  canMove,
-  onPositionChange, onSuggestion }: Props) {
+export function SignaturePdfPreview({ url, pageNumber, position, suggestion, signaturePreview, fields, activeFieldId, activeFieldType, canMove, onPositionChange, onSuggestion }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dragOffset = useRef<{ x: number; y: number } | null>(null)
@@ -191,8 +192,9 @@ export function SignaturePdfPreview({ url, pageNumber, position,   suggestion,
     </div>
     <div ref={containerRef} className="relative mx-auto w-full max-w-[840px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl">
       <canvas ref={canvasRef} aria-label={`Página ${pageNumber} do documento`} className="block h-auto w-full" />
+      {pdf && fields.filter((field) => field.page_number === pageNumber && field.id !== activeFieldId).map((field) => <div key={field.id} role="img" aria-label={`Campo de ${field.field_type === 'name' ? 'nome' : field.field_type === 'date' ? 'data' : 'assinatura'}`} className="pointer-events-none absolute grid place-items-center overflow-hidden rounded-sm border border-cyan-700/80 bg-cyan-100/70 px-1 text-center text-[clamp(8px,1vw,11px)] font-medium text-slate-800" style={{ left: `${field.x_percent}%`, top: `${field.y_percent}%`, width: `${field.width_percent}%`, height: `${field.height_percent}%` }}>{field.field_type === 'name' ? 'Nome do signatário' : field.field_type === 'date' ? 'Data da assinatura' : 'Assinatura'}</div>)}
       {pdf && canMove && suggestion?.page_number === pageNumber && <div aria-hidden="true" className="pointer-events-none absolute rounded-md border-2 border-dashed border-violet-600 bg-violet-300/20" style={{ left: `${suggestion.x_percent}%`, top: `${suggestion.y_percent}%`, width: `${suggestion.width_percent}%`, height: `${suggestion.height_percent}%` }}><span className="absolute -top-5 left-0 rounded bg-violet-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Sugestão</span></div>}
-      {pdf && canMove && <button type="button" aria-label="Campo de assinatura. Arraste para mover ou use as setas do teclado." title="Arraste para reposicionar · use as setas do teclado para mover com precisão" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute touch-none cursor-move select-none overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55 text-left text-[clamp(9px,1.2vw,13px)] font-semibold text-cyan-950 shadow-[0_1px_8px_rgba(8,145,178,.3)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500" style={markerStyle}>{signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="pointer-events-none size-full object-contain" /> : <span className="px-2" aria-hidden="true">Assinatura · mover</span>}</button>}
+      {pdf && canMove && <button type="button" aria-label={`Campo de ${activeFieldType === 'name' ? 'nome' : activeFieldType === 'date' ? 'data' : 'assinatura'}. Arraste para mover ou use as setas do teclado.`} title="Arraste para reposicionar · use as setas do teclado para mover com precisão" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute touch-none cursor-move select-none overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55 text-left text-[clamp(9px,1.2vw,13px)] font-semibold text-cyan-950 shadow-[0_1px_8px_rgba(8,145,178,.3)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500" style={markerStyle}>{signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="pointer-events-none size-full object-contain" /> : <span className="px-2" aria-hidden="true">{activeFieldType === 'name' ? 'Nome · mover' : activeFieldType === 'date' ? 'Data · mover' : 'Assinatura · mover'}</span>}</button>}
       {pdf && !canMove && <div role="img" aria-label={signaturePreview ? 'Prévia da assinatura no documento' : 'Campo de assinatura no documento'} className="pointer-events-none absolute overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55" style={markerStyle}>{signaturePreview && <img src={signaturePreview} alt="" className="size-full object-contain" />}</div>}
     </div>
   </div>
