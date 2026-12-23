@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { NextResponse } from 'next/server'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { AdminApiError } from '@/lib/supabase/server-client'
 import { getWorkspacePermissions, requireWorkspacePermission } from '@/lib/supabase/workspace-auth'
 
@@ -79,19 +79,28 @@ export async function PATCH(request: Request, context: RouteContext) {
       const { error: auditError } = await actor.supabase.from('document_signing_events').insert({ process_id: signatureId, signer_id: signer.id, actor_id: actor.actorId, event_type: 'prepared', event_data: { signer_name_updated: fullName }, ip_address: getClientAddress(request), user_agent: request.headers.get('user-agent')?.slice(0, 500) || null })
       if (auditError) throw auditError
     }
-    const { error } = await actor.supabase.rpc('prepare_multi_document_signing_field', {
-      p_process_id: signatureId,
-      p_signer_id: signer.id,
-      p_actor_id: actor.actorId,
-      p_page_number: pageNumber,
-      p_x_percent: x,
-      p_y_percent: y,
-      p_width_percent: width,
-      p_height_percent: height,
-      p_ip_address: getClientAddress(request),
-      p_user_agent: request.headers.get('user-agent')?.slice(0, 500) || null,
-    })
-    if (error) throw error
+    const fieldType = body.field_type === undefined ? 'signature' : String(body.field_type)
+    if (!['signature', 'name', 'date'].includes(fieldType)) return NextResponse.json({ error: 'Tipo de campo inválido.' }, { status: 400 })
+    const addField = body.action === 'add'
+    if (addField) {
+      const { count, error: countError } = await actor.supabase.from('document_signing_fields').select('id', { count: 'exact', head: true }).eq('process_id', signatureId).eq('signer_id', signer.id)
+      if (countError) throw countError
+      if ((count ?? 0) >= 30) return NextResponse.json({ error: 'Cada signatário pode ter até 30 campos.' }, { status: 400 })
+      const { data: inserted, error: insertError } = await actor.supabase.from('document_signing_fields').insert({ process_id: signatureId, signer_id: signer.id, page_number: pageNumber, x_percent: x, y_percent: y, width_percent: width, height_percent: height, field_type: fieldType }).select('id,signer_id,page_number,x_percent,y_percent,width_percent,height_percent,field_type,status').single()
+      if (insertError) throw insertError
+      const { error: auditError } = await actor.supabase.from('document_signing_events').insert({ process_id: signatureId, signer_id: signer.id, actor_id: actor.actorId, event_type: 'prepared', event_data: { action: 'field_added', field_type: fieldType, page_number: pageNumber, x_percent: x, y_percent: y }, ip_address: getClientAddress(request), user_agent: request.headers.get('user-agent')?.slice(0, 500) || null })
+      if (auditError) throw auditError
+      return NextResponse.json({ ok: true, field: inserted })
+    }
+    const fieldId = typeof body.field_id === 'string' ? body.field_id : null
+    let fieldQuery = actor.supabase.from('document_signing_fields').update({ page_number: pageNumber, x_percent: x, y_percent: y, width_percent: width, height_percent: height, field_type: fieldType }).eq('process_id', signatureId).eq('signer_id', signer.id).eq('status', 'pending')
+    if (fieldId) fieldQuery = fieldQuery.eq('id', fieldId)
+    else fieldQuery = fieldQuery.eq('field_type', 'signature')
+    const { data: updated, error: updateError } = await fieldQuery.select('id').maybeSingle()
+    if (updateError) throw updateError
+    if (!updated) return NextResponse.json({ error: 'Campo pendente não encontrado.' }, { status: 404 })
+    const { error: auditError } = await actor.supabase.from('document_signing_events').insert({ process_id: signatureId, signer_id: signer.id, actor_id: actor.actorId, event_type: 'prepared', event_data: { field_id: updated.id, field_type: fieldType, page_number: pageNumber, x_percent: x, y_percent: y, width_percent: width, height_percent: height }, ip_address: getClientAddress(request), user_agent: request.headers.get('user-agent')?.slice(0, 500) || null })
+    if (auditError) throw auditError
     return NextResponse.json({ ok: true })
   } catch (error) { return fail(error) }
 }
@@ -114,14 +123,14 @@ export async function POST(request: Request, context: RouteContext) {
     if (!process || !['draft', 'partially_signed'].includes(process.status)) return NextResponse.json({ error: 'Este processo não está aguardando assinaturas.' }, { status: 409 })
     const [{ data: signer, error: signerError }, { data: signers, error: signersError }] = await Promise.all([
       actor.supabase.from('document_signers').select('id,full_name,email,status,signing_order,signature_storage_path').eq('process_id', signatureId).eq('user_id', actor.actorId).maybeSingle(),
-      actor.supabase.from('document_signers').select('id,user_id,status,signing_order,signature_storage_path').eq('process_id', signatureId).order('signing_order'),
+      actor.supabase.from('document_signers').select('id,user_id,full_name,signed_at,status,signing_order,signature_storage_path').eq('process_id', signatureId).order('signing_order'),
     ])
     if (signerError || signersError) throw new AdminApiError('Não foi possível validar os signatários do processo.', 503)
     if (!signer || signer.status !== 'pending') return NextResponse.json({ error: 'Não há uma etapa pendente para este usuário.' }, { status: 403 })
     if ((signers ?? []).some((candidate) => candidate.signing_order < signer.signing_order && candidate.status !== 'signed')) return NextResponse.json({ error: 'A assinatura deve seguir a ordem definida para os signatários.' }, { status: 409 })
     const isLastSigner = !(signers ?? []).some((candidate) => candidate.signing_order > signer.signing_order && candidate.status === 'pending')
-    const { data: field, error: fieldError } = await actor.supabase.from('document_signing_fields').select('page_number,x_percent,y_percent,width_percent,height_percent').eq('process_id', signatureId).eq('signer_id', signer.id).maybeSingle()
-    if (fieldError || !field) throw new AdminApiError('Campo de assinatura não encontrado.', 409)
+    const { data: ownFields, error: fieldError } = await actor.supabase.from('document_signing_fields').select('id,signer_id,page_number,x_percent,y_percent,width_percent,height_percent,field_type,status').eq('process_id', signatureId).eq('signer_id', signer.id).eq('status', 'pending')
+    if (fieldError || !ownFields?.some((field) => field.field_type === 'signature')) throw new AdminApiError('Campo de assinatura não encontrado.', 409)
 
     const pngData = Buffer.from(body.signature_png.slice('data:image/png;base64,'.length), 'base64')
     signatureStoragePath = `document-signatures/${signatureId}/signers/${signer.id}/signature.png`
@@ -141,6 +150,8 @@ export async function POST(request: Request, context: RouteContext) {
         p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       })
       if (stepError) throw stepError
+      const { error: filledFieldsError } = await actor.supabase.from('document_signing_fields').update({ status: 'filled' }).eq('process_id', signatureId).eq('signer_id', signer.id).in('field_type', ['name', 'date'])
+      if (filledFieldsError) console.error('Could not update non-signature field status:', filledFieldsError)
       return NextResponse.json({ ok: true, status: 'partially_signed' })
     }
 
@@ -150,32 +161,44 @@ export async function POST(request: Request, context: RouteContext) {
     if (createHash('sha256').update(originalBytes).digest('hex') !== process.original_sha256) throw new AdminApiError('A integridade do PDF original não confere.', 409)
     const pdf = await PDFDocument.load(originalBytes)
     const orderedSigners = [...(signers ?? [])].sort((a, b) => a.signing_order - b.signing_order)
+    const font = await pdf.embedFont(StandardFonts.Helvetica)
+    const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold)
     for (const processSigner of orderedSigners) {
-      const { data: signerField, error: signerFieldError } = await actor.supabase.from('document_signing_fields').select('page_number,x_percent,y_percent,width_percent,height_percent').eq('process_id', signatureId).eq('signer_id', processSigner.id).maybeSingle()
-      if (signerFieldError || !signerField) throw new AdminApiError('Campo de assinatura de um signatário não encontrado.', 409)
-      if (signerField.page_number < 1 || signerField.page_number > pdf.getPageCount()) throw new AdminApiError('A página de um campo não existe no PDF.', 409)
-      let signatureBytes: Buffer
-      if (processSigner.id === signer.id) signatureBytes = pngData
-      else {
-        if (processSigner.status !== 'signed' || !processSigner.signature_storage_path) throw new AdminApiError('Falta uma assinatura anterior nesta ordem.', 409)
-        const { data: storedSignature, error: signatureDownloadError } = await actor.supabase.storage.from(bucket).download(processSigner.signature_storage_path)
-        if (signatureDownloadError || !storedSignature) throw new AdminApiError('Não foi possível recuperar uma evidência anterior.', 503)
-        signatureBytes = Buffer.from(await storedSignature.arrayBuffer())
+      const signerFields = processSigner.id === signer.id ? ownFields : (await actor.supabase.from('document_signing_fields').select('id,signer_id,page_number,x_percent,y_percent,width_percent,height_percent,field_type,status').eq('process_id', signatureId).eq('signer_id', processSigner.id)).data
+      if (!signerFields?.length) throw new AdminApiError('Campos de um signatário não encontrados.', 409)
+      let signatureImage: Awaited<ReturnType<typeof pdf.embedPng>> | null = null
+      if (signerFields.some((field) => field.field_type === 'signature')) {
+        let signatureBytes: Buffer
+        if (processSigner.id === signer.id) signatureBytes = pngData
+        else {
+          if (processSigner.status !== 'signed' || !processSigner.signature_storage_path) throw new AdminApiError('Falta uma assinatura anterior nesta ordem.', 409)
+          const { data: storedSignature, error: signatureDownloadError } = await actor.supabase.storage.from(bucket).download(processSigner.signature_storage_path)
+          if (signatureDownloadError || !storedSignature) throw new AdminApiError('Não foi possível recuperar uma evidência anterior.', 503)
+          signatureBytes = Buffer.from(await storedSignature.arrayBuffer())
+        }
+        signatureImage = await pdf.embedPng(signatureBytes)
       }
-      const page = pdf.getPage(signerField.page_number - 1)
-      const pageSize = page.getSize()
-      const image = await pdf.embedPng(signatureBytes)
-      const fieldWidth = pageSize.width * Number(signerField.width_percent) / 100
-      const fieldHeight = pageSize.height * Number(signerField.height_percent) / 100
-      const scale = Math.min(fieldWidth / image.width, fieldHeight / image.height)
-      const width = image.width * scale
-      const height = image.height * scale
-      page.drawImage(image, {
-        x: pageSize.width * Number(signerField.x_percent) / 100 + (fieldWidth - width) / 2,
-        y: pageSize.height * (1 - (Number(signerField.y_percent) + Number(signerField.height_percent)) / 100) + (fieldHeight - height) / 2,
-        width,
-        height,
-      })
+      for (const signerField of signerFields) {
+        if (signerField.page_number < 1 || signerField.page_number > pdf.getPageCount()) throw new AdminApiError('A página de um campo não existe no PDF.', 409)
+        const page = pdf.getPage(signerField.page_number - 1)
+        const pageSize = page.getSize()
+        const x = pageSize.width * Number(signerField.x_percent) / 100
+        const y = pageSize.height * (1 - (Number(signerField.y_percent) + Number(signerField.height_percent)) / 100)
+        const fieldWidth = pageSize.width * Number(signerField.width_percent) / 100
+        const fieldHeight = pageSize.height * Number(signerField.height_percent) / 100
+        if (signerField.field_type === 'signature' && signatureImage) {
+          const scale = Math.min(fieldWidth / signatureImage.width, fieldHeight / signatureImage.height)
+          const width = signatureImage.width * scale
+          const height = signatureImage.height * scale
+          page.drawImage(signatureImage, { x: x + (fieldWidth - width) / 2, y: y + (fieldHeight - height) / 2, width, height })
+        } else {
+          const rawLabel = signerField.field_type === 'name' ? processSigner.full_name : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' }).format(new Date(processSigner.signed_at ?? Date.now()))
+          const label = String(rawLabel).replace(/[^\x20-\xFF]/g, ' ').slice(0, 160)
+          const fitFont = signerField.field_type === 'name' ? font : boldFont
+          const size = Math.max(8, Math.min(12, fieldHeight * 0.62, fieldWidth * 10 / Math.max(fitFont.widthOfTextAtSize(label, 1), 1)))
+          page.drawText(label, { x: x + 4, y: y + (fieldHeight - size) / 2, size, font: fitFont, color: rgb(0.08, 0.16, 0.24), maxWidth: Math.max(1, fieldWidth - 8) })
+        }
+      }
     }
     const finalBytes = Buffer.from(await pdf.save())
     const finalSha256 = createHash('sha256').update(finalBytes).digest('hex')
@@ -197,6 +220,8 @@ export async function POST(request: Request, context: RouteContext) {
       p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
     if (finalizeError) throw finalizeError
+    const { error: filledFieldsError } = await actor.supabase.from('document_signing_fields').update({ status: 'filled' }).eq('process_id', signatureId).eq('signer_id', signer.id).in('field_type', ['name', 'date'])
+    if (filledFieldsError) console.error('Could not update non-signature field status:', filledFieldsError)
     return NextResponse.json({ ok: true, status: 'signed', final_sha256: finalSha256, signed_at: new Date().toISOString() })
   } catch (error) {
     if (processId) {
