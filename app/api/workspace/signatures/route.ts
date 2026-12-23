@@ -22,6 +22,7 @@ function fail(error: unknown) {
 export async function GET() {
   try {
     const actor = await requireWorkspacePermission('documents', 'view')
+    const { data: { user } } = await actor.sessionSupabase.auth.getUser()
     const { data: processes, error } = await actor.supabase
       .from('document_signing_processes')
       .select('id,title,status,original_sha256,final_sha256,page_count,created_at,signed_at,created_by')
@@ -37,12 +38,12 @@ export async function GET() {
     const ids = (processes ?? []).map((process) => process.id)
     const [{ data: signers, error: signerError }, { data: events, error: eventError }] = ids.length
       ? await Promise.all([
-          actor.supabase.from('document_signers').select('id,process_id,full_name,email,status,signed_at,signing_order').in('process_id', ids),
+          actor.supabase.from('document_signers').select('id,process_id,user_id,full_name,email,status,signed_at,signing_order').in('process_id', ids),
           actor.supabase.from('document_signing_events').select('process_id,event_data').in('process_id', ids),
         ])
       : [{ data: [], error: null }, { data: [], error: null }]
     if (signerError || eventError) throw new AdminApiError('Não foi possível carregar os dados dos processos.', 503)
-    return NextResponse.json({ processes: (processes ?? []).map((process) => ({ ...process, signed_file_deleted: (events ?? []).some((event) => event.process_id === process.id && event.event_data?.action === 'signed_file_deleted'), signers: (signers ?? []).filter((signer) => signer.process_id === process.id) })), libraryDocuments: libraryResult.data ?? [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+    return NextResponse.json({ processes: (processes ?? []).map((process) => ({ ...process, signed_file_deleted: (events ?? []).some((event) => event.process_id === process.id && event.event_data?.action === 'signed_file_deleted'), signers: (signers ?? []).filter((signer) => signer.process_id === process.id).map((signer) => ({ ...signer, is_current_user: signer.user_id === user?.id })) })), libraryDocuments: libraryResult.data ?? [], currentSigner: { full_name: actor.fullName, email: user?.email ?? '' } }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) { return fail(error) }
 }
 
@@ -57,6 +58,27 @@ export async function POST(request: Request) {
     let title = String(form.get('title') ?? '').trim()
     const file = form.get('file')
     const documentId = String(form.get('document_id') ?? '').trim()
+    let requestedSigners: Array<{ email: string }> = []
+    try {
+      const rawSigners = form.get('signers')
+      if (typeof rawSigners === 'string') requestedSigners = JSON.parse(rawSigners)
+    } catch { return NextResponse.json({ error: 'A lista de signatários está inválida.' }, { status: 400 }) }
+    if (!Array.isArray(requestedSigners) || requestedSigners.length > 19 || requestedSigners.some((signer) => !signer || typeof signer.email !== 'string' || signer.email.length > 254)) {
+      return NextResponse.json({ error: 'Adicione até 19 signatários internos com e-mails válidos.' }, { status: 400 })
+    }
+    const requestedEmails = [...new Set(requestedSigners.map((signer) => signer.email.trim().toLowerCase()).filter((email) => email && email !== user.email!.trim().toLowerCase()))]
+    if (requestedEmails.length !== requestedSigners.filter((signer) => signer.email.trim().toLowerCase() !== user.email!.trim().toLowerCase()).length) {
+      return NextResponse.json({ error: 'Não repita e-mails na lista de signatários.' }, { status: 400 })
+    }
+    let signingMembers: Array<{ user_id: string; signing_order: number }> = [{ user_id: actor.actorId, signing_order: 1 }]
+    if (requestedEmails.length) {
+      const { data: members, error: membersError } = await actor.supabase.from('team_members').select('user_id,email,status').in('email', requestedEmails)
+      if (membersError) throw new AdminApiError('Não foi possível validar os signatários da equipe.', 503)
+      const activeMembers = (members ?? []).filter((member) => member.user_id && ['active', 'ativo', 'enabled', 'habilitado'].includes((member.status ?? '').replace(/[\'\"]/g, '').trim().toLowerCase()))
+      const byEmail = new Map(activeMembers.map((member) => [member.email.trim().toLowerCase(), member.user_id!]))
+      if (requestedEmails.some((email) => !byEmail.has(email))) return NextResponse.json({ error: 'Cada signatário adicional precisa ter uma conta ativa na equipe.' }, { status: 400 })
+      signingMembers = [...signingMembers, ...requestedEmails.map((email, index) => ({ user_id: byEmail.get(email)!, signing_order: index + 2 }))]
+    }
     let sourceDocumentId: string | null = null
     let fileName = ''
     let bytes: Buffer
@@ -91,7 +113,7 @@ export async function POST(request: Request) {
     if (upload.error) throw new AdminApiError('Não foi possível armazenar o PDF original no espaço privado.', 503)
 
     const originalSha256 = createHash('sha256').update(bytes).digest('hex')
-    const { error: processError } = await actor.supabase.rpc('create_document_signing_process', {
+    const { error: processError } = await actor.supabase.rpc('create_multi_document_signing_process', {
       p_process_id: processId,
       p_title: title,
       p_source_document_id: sourceDocumentId,
@@ -99,8 +121,7 @@ export async function POST(request: Request) {
       p_original_sha256: originalSha256,
       p_page_count: pageCount,
       p_actor_id: actor.actorId,
-      p_signer_name: actor.fullName,
-      p_signer_email: user.email,
+      p_signers: signingMembers,
       p_file_name: fileName,
       p_ip_address: getClientAddress(request),
       p_user_agent: request.headers.get('user-agent')?.slice(0, 500) || null,
