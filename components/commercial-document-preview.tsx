@@ -1,6 +1,7 @@
 'use client'
 
 import { X } from 'lucide-react'
+import { PixPaymentBlock } from '@/components/pix-payment-block'
 
 type DocumentLine = { description: string; quantity: number; unit_price_cents: number }
 type PreviewDocument = {
@@ -18,7 +19,7 @@ type PreviewDocument = {
   created_at: string
   issued_at?: string | null
 }
-type Issuer = { issuer_name: string; issuer_tax_id: string; issuer_email: string; issuer_phone: string; issuer_address: string; issuer_primary_color?: string; issuer_secondary_color?: string } | null
+type Issuer = { issuer_name: string; issuer_tax_id: string; issuer_email: string; issuer_phone: string; issuer_address: string; issuer_primary_color?: string; issuer_secondary_color?: string; issuer_pix_key?: string; issuer_pix_city?: string } | null
 
 const labels: Record<string, string> = { receipt: 'Recibo', quote: 'Orçamento', billing_notice: 'Nota de cobrança', service_order: 'Ordem de serviço' }
 const statuses: Record<string, string> = { draft: 'Rascunho', review: 'Em revisão', issued: 'Emitido', cancelled: 'Cancelado' }
@@ -91,6 +92,7 @@ export function CommercialDocumentPreview({ document, issuer, clientName, projec
               <section className="mt-7 rounded-lg border p-5" style={{ borderColor: `${primaryColor}55`, backgroundColor: `${primaryColor}07` }}><p className="text-[10px] font-bold uppercase tracking-[.16em]" style={{ color: secondaryColor }}>Responsável pelo pagamento</p><h4 className="mt-2 text-base font-bold" style={{ color: primaryColor }}>{clientName || 'Cliente não informado'}</h4><p className="mt-4 text-xs font-semibold">Origem da cobrança</p><p className="mt-1 text-sm">{document.title}</p>{projectName && <p className="mt-1 text-xs text-slate-600">Projeto: {projectName}</p>}{document.description && <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-slate-600">{document.description}</p>}</section>
               <LineItems document={document} color={primaryColor} showTotals />
               <div className="mt-6 rounded-lg p-5 text-white" style={{ backgroundColor: primaryColor }}><p className="text-[10px] font-bold uppercase tracking-wider">Valor total devido</p><p className="mt-1 text-3xl font-bold tabular-nums">{money(document.total_cents)}</p><p className="mt-3 text-xs">Vencimento: {document.due_date ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${document.due_date}T12:00:00Z`)) : 'Não informado'}</p></div>
+              {document.status === 'issued' && document.document_type === 'billing_notice' && issuer?.issuer_pix_key && issuer.issuer_pix_city && <PixPaymentBlock pixKey={issuer.issuer_pix_key} merchant={issuer.issuer_name || 'Codexa'} city={issuer.issuer_pix_city} amountCents={document.total_cents} transactionId={document.document_number || document.title} color={primaryColor} />}
               {document.notes && <Note label="INSTRUÇÕES DE PAGAMENTO" text={document.notes} color={primaryColor} />}
               <p className="mt-6 border-t pt-4 text-[10px] font-semibold" style={{ borderColor: primaryColor, color: secondaryColor }}>Documento comercial de cobrança — não é nota fiscal e não representa confirmação de pagamento.</p>
             </>}
