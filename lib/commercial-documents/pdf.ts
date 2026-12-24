@@ -3,6 +3,8 @@ import 'server-only'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib'
+import QRCode from 'qrcode'
+import { buildPixPayload } from '@/lib/commercial-documents/pix'
 
 type LineItem = { description?: string; quantity?: number; unit_price_cents?: number }
 type Snapshot = {
@@ -17,7 +19,7 @@ type Snapshot = {
   due_date?: string | null
   notes?: string
   issued_at?: string
-  issuer?: { name?: string; tax_id?: string; email?: string; phone?: string; address?: string; issuer_primary_color?: string; issuer_secondary_color?: string }
+  issuer?: { name?: string; tax_id?: string; email?: string; phone?: string; address?: string; issuer_primary_color?: string; issuer_secondary_color?: string; pix_key?: string; pix_city?: string }
   client?: { name?: string; legal_name?: string; email?: string; phone?: string }
   project?: { name?: string }
 }
@@ -234,6 +236,17 @@ export async function createCommercialDocumentPdf(snapshot: Snapshot): Promise<U
     text(`Vencimento: ${snapshot.due_date ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${snapshot.due_date}T12:00:00Z`)) : 'Nao informado'}`, 44, 10, bold)
     y -= 28
     if (snapshot.notes) { section('INSTRUCOES DE PAGAMENTO'); paragraph(snapshot.notes); y -= 8 }
+    if (issuer.pix_key && issuer.pix_city && Number(snapshot.total_cents) > 0) {
+      const pixPayload = buildPixPayload({ key: issuer.pix_key, merchant: issuer.name || 'Codexa', city: issuer.pix_city, amountCents: Number(snapshot.total_cents), transactionId: snapshot.document_number || snapshot.title || 'COBRANCA' })
+      const qrImage = await pdf.embedPng(await QRCode.toBuffer(pixPayload, { errorCorrectionLevel: 'M', margin: 2, width: 240 }))
+      ensureSpace(132)
+      y -= 8
+      page.drawImage(qrImage, { x: 44, y: y - 112, width: 112, height: 112 })
+      page.drawText('PAGUE VIA PIX', { x: 170, y: y - 9, size: 9, font: bold, color: primary })
+      page.drawText('Leia o QR Code ou copie o código Pix abaixo.', { x: 170, y: y - 24, size: 8, font: regular, color: ink })
+      wrappedLines(pixPayload, regular, 6, 375).slice(0, 7).forEach((content, index) => page.drawText(content, { x: 170, y: y - 40 - index * 9, size: 6, font: regular, color: ink }))
+      y -= 124
+    }
     text('Documento comercial de cobranca — nao e nota fiscal e nao confirma pagamento.', 44, 8, bold, secondary, 110)
   } else if (isServiceOrder) {
     section('IDENTIFICACAO DA ORDEM')
