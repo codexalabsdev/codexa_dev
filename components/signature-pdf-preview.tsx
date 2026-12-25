@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
+import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 
 type SignaturePosition = { x_percent: number; y_percent: number; width_percent: number; height_percent: number }
@@ -49,6 +49,7 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dragOffset = useRef<{ x: number; y: number } | null>(null)
+  const resizeStart = useRef<{ pointerX: number; pointerY: number; width: number; height: number } | null>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [containerWidth, setContainerWidth] = useState(720)
   const [error, setError] = useState('')
@@ -134,6 +135,18 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     }
   }, [containerWidth, onSuggestion, pageNumber, pdf])
 
+  function placeFieldByClick(event: MouseEvent<HTMLDivElement>) {
+    if (!canMove || (event.target as HTMLElement).closest('[data-signature-field-control]')) return
+    const container = containerRef.current
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    onPositionChange({
+      ...position,
+      x_percent: clamp((event.clientX - rect.left) / rect.width * 100 - position.width_percent / 2, 0, 100 - position.width_percent),
+      y_percent: clamp((event.clientY - rect.top) / rect.height * 100 - position.height_percent / 2, 0, 100 - position.height_percent),
+    })
+  }
+
   function startMove(event: PointerEvent<HTMLButtonElement>) {
     const container = containerRef.current
     if (!canMove || !container) return
@@ -143,12 +156,13 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
       y: event.clientY - rect.top - rect.height * position.y_percent / 100,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
+    event.stopPropagation()
     event.preventDefault()
   }
 
   function move(event: PointerEvent<HTMLButtonElement>) {
     const container = containerRef.current
-    if (!canMove || !container || !dragOffset.current || event.buttons !== 1) return
+    if (!canMove || !container || !dragOffset.current) return
     const rect = container.getBoundingClientRect()
     onPositionChange({
       ...position,
@@ -157,8 +171,29 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     })
   }
 
+  function startResize(event: PointerEvent<HTMLButtonElement>) {
+    if (!canMove) return
+    event.stopPropagation()
+    event.preventDefault()
+    resizeStart.current = { pointerX: event.clientX, pointerY: event.clientY, width: position.width_percent, height: position.height_percent }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function resize(event: PointerEvent<HTMLButtonElement>) {
+    const container = containerRef.current
+    const start = resizeStart.current
+    if (!canMove || !container || !start) return
+    const rect = container.getBoundingClientRect()
+    onPositionChange({
+      ...position,
+      width_percent: clamp(start.width + (event.clientX - start.pointerX) / rect.width * 100, 5, 100 - position.x_percent),
+      height_percent: clamp(start.height + (event.clientY - start.pointerY) / rect.height * 100, 3, 100 - position.y_percent),
+    })
+  }
+
   function stopMove() {
     dragOffset.current = null
+    resizeStart.current = null
   }
 
   function moveWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
@@ -190,11 +225,14 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     <div className="flex min-h-16 items-center justify-center rounded-xl border border-white/10 bg-[#111722] p-3 text-center text-xs text-slate-400" aria-live="polite">
       {loading ? 'Carregando prévia do documento…' : error || `Página ${pageNumber} de ${pdf?.numPages ?? '—'}`}
     </div>
-    <div ref={containerRef} className="relative mx-auto w-full max-w-[840px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl">
+    <div ref={containerRef} onClick={placeFieldByClick} className={`relative mx-auto w-full max-w-[840px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl ${canMove ? 'cursor-crosshair' : ''}`}>
       <canvas ref={canvasRef} aria-label={`Página ${pageNumber} do documento`} className="block h-auto w-full" />
       {pdf && fields.filter((field) => field.page_number === pageNumber && field.id !== activeFieldId).map((field) => <div key={field.id} role="img" aria-label={`Campo de ${field.field_type === 'name' ? 'nome' : field.field_type === 'date' ? 'data' : 'assinatura'}`} className="pointer-events-none absolute grid place-items-center overflow-hidden rounded-sm border border-cyan-700/80 bg-cyan-100/70 px-1 text-center text-[clamp(8px,1vw,11px)] font-medium text-slate-800" style={{ left: `${field.x_percent}%`, top: `${field.y_percent}%`, width: `${field.width_percent}%`, height: `${field.height_percent}%` }}>{field.field_type === 'name' ? 'Nome do signatário' : field.field_type === 'date' ? 'Data da assinatura' : 'Assinatura'}</div>)}
       {pdf && canMove && suggestion?.page_number === pageNumber && <div aria-hidden="true" className="pointer-events-none absolute rounded-md border-2 border-dashed border-violet-600 bg-violet-300/20" style={{ left: `${suggestion.x_percent}%`, top: `${suggestion.y_percent}%`, width: `${suggestion.width_percent}%`, height: `${suggestion.height_percent}%` }}><span className="absolute -top-5 left-0 rounded bg-violet-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Sugestão</span></div>}
-      {pdf && canMove && <button type="button" aria-label={`Campo de ${activeFieldType === 'name' ? 'nome' : activeFieldType === 'date' ? 'data' : 'assinatura'}. Arraste para mover ou use as setas do teclado.`} title="Arraste para reposicionar · use as setas do teclado para mover com precisão" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute touch-none cursor-move select-none overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55 text-left text-[clamp(9px,1.2vw,13px)] font-semibold text-cyan-950 shadow-[0_1px_8px_rgba(8,145,178,.3)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500" style={markerStyle}>{signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="pointer-events-none size-full object-contain" /> : <span className="px-2" aria-hidden="true">{activeFieldType === 'name' ? 'Nome · mover' : activeFieldType === 'date' ? 'Data · mover' : 'Assinatura · mover'}</span>}</button>}
+      {pdf && canMove && <div data-signature-field-control="true" className="absolute rounded-md border-2 border-cyan-600 bg-cyan-200/55 shadow-[0_1px_8px_rgba(8,145,178,.3)]" style={markerStyle}>
+        <button type="button" aria-label={`Campo de ${activeFieldType === 'name' ? 'nome' : activeFieldType === 'date' ? 'data' : 'assinatura'}. Arraste para mover ou use as setas do teclado.`} title="Arraste para mover · clique no documento para posicionar" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute inset-0 touch-none cursor-move select-none overflow-hidden rounded-[inherit] text-left text-[clamp(9px,1.2vw,13px)] font-semibold text-cyan-950 outline-none focus-visible:ring-2 focus-visible:ring-cyan-500">{signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="pointer-events-none size-full object-contain" /> : <span className="px-2" aria-hidden="true">{activeFieldType === 'name' ? 'Nome · mover' : activeFieldType === 'date' ? 'Data · mover' : 'Assinatura · mover'}</span>}</button>
+        <button type="button" aria-label="Redimensionar campo" title="Arraste para ajustar largura e altura" onPointerDown={startResize} onPointerMove={resize} onPointerUp={stopMove} onPointerCancel={stopMove} className="absolute bottom-0 right-0 size-6 touch-none cursor-nwse-resize rounded-tl-md border-l-2 border-t-2 border-cyan-700 bg-cyan-700 text-[10px] font-bold text-white shadow">↘</button>
+      </div>}
       {pdf && !canMove && <div role="img" aria-label={signaturePreview ? 'Prévia da assinatura no documento' : 'Campo de assinatura no documento'} className="pointer-events-none absolute overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55" style={markerStyle}>{signaturePreview && <img src={signaturePreview} alt="" className="size-full object-contain" />}</div>}
     </div>
   </div>
