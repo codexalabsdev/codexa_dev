@@ -73,7 +73,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     const { data: signer, error: signerError } = await signerQuery.maybeSingle()
     if (signerError) throw signerError
     if (!signer || (signer.user_id !== actor.actorId && process.created_by !== actor.actorId)) return NextResponse.json({ error: 'Você não pode preparar o campo deste signatário.' }, { status: 403 })
-    if (fullName && signer.user_id === actor.actorId) {
+    if (fullName && (signer.user_id === actor.actorId || process.created_by === actor.actorId)) {
       const { error: nameError } = await actor.supabase.from('document_signers').update({ full_name: fullName }).eq('id', signer.id).eq('status', 'pending')
       if (nameError) throw nameError
       const { error: auditError } = await actor.supabase.from('document_signing_events').insert({ process_id: signatureId, signer_id: signer.id, actor_id: actor.actorId, event_type: 'prepared', event_data: { signer_name_updated: fullName }, ip_address: getClientAddress(request), user_agent: request.headers.get('user-agent')?.slice(0, 500) || null })
