@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { EntityAttachments } from '@/components/entity-attachments'
@@ -119,6 +119,7 @@ export function ProjectWorkspace({ projectId, permissions }: { projectId: string
   const [movingTaskId, setMovingTaskId] = useState('')
   const [draggingTaskId, setDraggingTaskId] = useState('')
   const [dragOverStatus, setDragOverStatus] = useState('')
+  const boardRef = useRef<HTMLDivElement>(null)
   const [commentItems, setCommentItems] = useState<TaskComment[]>([])
   const [commentBody, setCommentBody] = useState('')
   const [commentError, setCommentError] = useState('')
@@ -270,6 +271,19 @@ export function ProjectWorkspace({ projectId, permissions }: { projectId: string
   async function moveTask(task: ProjectTask, status: string) {
     if (task.status === status) return
     return reorderTask(task, status)
+  }
+
+  function scrollBoardWhileDragging(event: DragEvent<HTMLDivElement>) {
+    if (!canUpdateTasks || !draggingTaskId) return
+    const edge = 72
+    const verticalStep = 24
+    if (event.clientY < edge) window.scrollBy({ top: -verticalStep })
+    else if (event.clientY > window.innerHeight - edge) window.scrollBy({ top: verticalStep })
+    const board = boardRef.current
+    if (!board) return
+    const rect = board.getBoundingClientRect()
+    if (event.clientX < rect.left + edge) board.scrollBy({ left: -verticalStep })
+    else if (event.clientX > rect.right - edge) board.scrollBy({ left: verticalStep })
   }
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
@@ -552,7 +566,7 @@ export function ProjectWorkspace({ projectId, permissions }: { projectId: string
           <select value={taskFilter.deadline} onChange={(event) => setTaskFilter((current) => ({ ...current, deadline: event.target.value }))} className="field lg:w-44" aria-label="Filtrar tarefas por prazo"><option value="">Todos os prazos</option><option value="overdue">Atrasadas</option><option value="has-date">Com prazo</option><option value="no-date">Sem prazo</option></select>
         </div>
         {tab === 'kanban' ? (
-          <div className="overflow-x-auto pb-3">
+          <div ref={boardRef} onDragOver={scrollBoardWhileDragging} className="overflow-x-auto pb-3">
             <div className="grid min-w-max grid-flow-col auto-cols-[minmax(260px,1fr)] gap-3 xl:auto-cols-[minmax(230px,1fr)]">
               {[...columns, ...extraStatuses.map((status) => ({ status, label: status })), ...(taskStatusCounts.has('Cancelado') ? [{ status: 'Cancelado', label: 'Canceladas' }] : [])].map((column) => {
                 const cards = taskCards(column.status)
