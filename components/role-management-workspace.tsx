@@ -87,10 +87,10 @@ const actionLabels: Record<string, string> = {
   signature_cancel: 'Cancelar processos de assinatura',
 }
 
-const adminOnlyPermissionKeys = new Set(['clients:generate_contact_codes', 'clients:revoke_contact_codes'])
+const clientContactCodePermissionKeys = new Set(['clients:generate_contact_codes', 'clients:revoke_contact_codes'])
 
-function isAdminOnlyPermission(permission: Pick<Permission, 'module_name' | 'action_name'>) {
-  return adminOnlyPermissionKeys.has(`${permission.module_name}:${permission.action_name}`)
+function isClientContactCodePermission(permission: Pick<Permission, 'module_name' | 'action_name'>) {
+  return clientContactCodePermissionKeys.has(`${permission.module_name}:${permission.action_name}`)
 }
 
 const inputClass = 'mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#0d1118] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-blue-400/60'
@@ -219,7 +219,7 @@ export function RoleManagementWorkspace({ initialView = 'roles' }: { initialView
   }
 
   function togglePermission(permission: Permission, checked: boolean) {
-    if (roleName.toLowerCase() === 'admin' || isAdminOnlyPermission(permission)) return
+    if (roleName.toLowerCase() === 'admin') return
     const permissionName = `${permission.module_name}:${permission.action_name}`
     setRoleGrants((current) => checked
       ? [...new Set([...current, permissionName])]
@@ -228,9 +228,7 @@ export function RoleManagementWorkspace({ initialView = 'roles' }: { initialView
 
   function toggleModulePermissions(module: string, modulePermissions: Permission[]) {
     if (roleName.toLowerCase() === 'admin') return
-    const keys = modulePermissions
-      .filter((permission) => !isAdminOnlyPermission(permission))
-      .map((permission) => `${permission.module_name}:${permission.action_name}`)
+    const keys = modulePermissions.map((permission) => `${permission.module_name}:${permission.action_name}`)
     const allSelected = keys.every((key) => roleGrants.includes(key))
     setRoleGrants((current) => allSelected ? current.filter((key) => !keys.includes(key)) : [...new Set([...current, ...keys])])
   }
@@ -468,7 +466,7 @@ export function RoleManagementWorkspace({ initialView = 'roles' }: { initialView
                       const actionLabel = actionLabels[permission.action_name] ?? permission.action_name
                       return <div key={permission.id} className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${checked ? 'border-blue-400/20 bg-blue-400/[0.06]' : 'border-white/[0.06] bg-white/[0.015]'}`}>
                         <span className={`text-[11px] ${checked ? 'text-slate-200' : 'text-slate-500'}`}>{actionLabel}</span>
-                        <PermissionSwitch checked={checked} disabled={roleName.toLowerCase() === 'admin' || isAdminOnlyPermission(permission)} label={`${checked ? 'Bloquear' : 'Liberar'} ${actionLabel} em ${moduleLabels[module] ?? module}`} onChange={(value) => togglePermission(permission, value)} />
+                        <PermissionSwitch checked={checked} disabled={roleName.toLowerCase() === 'admin'} label={`${checked ? 'Bloquear' : 'Liberar'} ${actionLabel} em ${moduleLabels[module] ?? module}`} onChange={(value) => togglePermission(permission, value)} />
                       </div>
                     })}</div>
                   </div>})}</div>
@@ -527,7 +525,7 @@ export function RoleManagementWorkspace({ initialView = 'roles' }: { initialView
             <div><dt className="text-xs text-slate-500">Status</dt><dd className="mt-1 text-slate-200">{memberDetails.status}</dd></div>
             <div><dt className="text-xs text-slate-500">Criado em</dt><dd className="mt-1 text-slate-200">{new Date(memberDetails.created_at).toLocaleDateString('pt-BR')}</dd></div>
           </dl>
-          {expandedMember === memberDetails.id && <details className="mt-6 border-t border-white/[0.06] pt-4"><summary className="cursor-pointer list-none text-xs font-semibold text-slate-300">Permissões individuais</summary><div className="mt-2"><p className="text-xs font-semibold text-slate-300">Exceções individuais</p><p className="mt-1 text-[11px] text-slate-500">Herdar remove a exceção e mantém a permissão do cargo.</p><div className="mt-3 max-h-80 space-y-2 overflow-y-auto">{Object.entries(permissionsByGroup).map(([group, groupPermissions]) => { const byModule = Object.entries(groupPermissions.reduce<Record<string, Permission[]>>((modules, permission) => { modules[permission.module_name] = [...(modules[permission.module_name] ?? []), permission]; return modules }, {})); return <details key={group} className="rounded-lg border border-white/[0.06] bg-white/[0.015]"><summary className="cursor-pointer px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-blue-300">{group}</summary><div className="space-y-2 px-2 pb-2">{byModule.map(([module, modulePermissions]) => <details key={module} className="rounded-md border border-white/[0.05]"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-slate-300">{moduleLabels[module] ?? module}</summary><div className="space-y-1 px-2 pb-2">{modulePermissions.map((permission) => { const override = permissionOverrides[memberDetails.id]?.find((item) => item.module_name === permission.module_name && item.action_name === permission.action_name); return <label key={permission.id} className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] px-3 py-2 text-xs text-slate-300"><span>{actionLabels[permission.action_name] ?? permission.action_name}</span><select disabled={isAdminOnlyPermission(permission) && memberDetails.role_name.trim().toLowerCase() !== 'admin'} value={override?.effect ?? 'inherit'} onChange={(event) => void updateMemberOverride(memberDetails.id, permission.module_name, permission.action_name, event.target.value as Override['effect'])} className="rounded border border-white/[0.08] bg-[#0d1118] px-2 py-1.5 text-[11px] text-slate-200"><option value="inherit">Herdar</option><option value="allow">Permitir</option><option value="deny">Negar</option></select></label> })}</div></details>)}</div></details> })}</div></div></details>}
+          {expandedMember === memberDetails.id && <details className="mt-6 border-t border-white/[0.06] pt-4"><summary className="cursor-pointer list-none text-xs font-semibold text-slate-300">Permissões individuais</summary><div className="mt-2"><p className="text-xs font-semibold text-slate-300">Exceções individuais</p><p className="mt-1 text-[11px] text-slate-500">Herdar remove a exceção e mantém a permissão do cargo.</p><div className="mt-3 max-h-80 space-y-2 overflow-y-auto">{Object.entries(permissionsByGroup).map(([group, groupPermissions]) => { const byModule = Object.entries(groupPermissions.reduce<Record<string, Permission[]>>((modules, permission) => { modules[permission.module_name] = [...(modules[permission.module_name] ?? []), permission]; return modules }, {})); return <details key={group} className="rounded-lg border border-white/[0.06] bg-white/[0.015]"><summary className="cursor-pointer px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-blue-300">{group}</summary><div className="space-y-2 px-2 pb-2">{byModule.map(([module, modulePermissions]) => <details key={module} className="rounded-md border border-white/[0.05]"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-slate-300">{moduleLabels[module] ?? module}</summary><div className="space-y-1 px-2 pb-2">{modulePermissions.map((permission) => { const override = permissionOverrides[memberDetails.id]?.find((item) => item.module_name === permission.module_name && item.action_name === permission.action_name); return <label key={permission.id} className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] px-3 py-2 text-xs text-slate-300"><span>{actionLabels[permission.action_name] ?? permission.action_name}</span><select disabled={isClientContactCodePermission(permission) && memberDetails.role_name.trim().toLowerCase() === 'admin'} value={override?.effect ?? 'inherit'} onChange={(event) => void updateMemberOverride(memberDetails.id, permission.module_name, permission.action_name, event.target.value as Override['effect'])} className="rounded border border-white/[0.08] bg-[#0d1118] px-2 py-1.5 text-[11px] text-slate-200"><option value="inherit">Herdar</option><option value="allow">Permitir</option><option value="deny">Negar</option></select></label> })}</div></details>)}</div></details> })}</div></div></details>}
           <div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setMemberDetails(null)} className="rounded-lg px-3 py-2 text-xs text-slate-300">Fechar</button><button type="button" disabled={memberDetails.user_id === currentUserId} onClick={() => { setEditingMember(memberDetails); setMemberDetails(null) }} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-500 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"><Pencil className="size-3.5" />Editar</button></div>
         </section>
       </div>}

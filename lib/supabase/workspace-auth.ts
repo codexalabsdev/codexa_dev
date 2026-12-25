@@ -135,17 +135,19 @@ export async function getWorkspacePermissions(actor: WorkspaceActor): Promise<Se
   }
 
   const ids = (grants ?? []).map((grant) => grant.permission_id)
-  if (!ids.length) return new Set()
-  const { data: permissions, error: permissionsError } = await actor.supabase
-    .from('access_permissions')
-    .select('module_name,action_name')
-    .eq('is_active', true)
-    .in('id', ids)
-  if (permissionsError) {
-    console.error('Workspace permission catalog lookup failed:', permissionsError.message)
-    throw new AdminApiError('Não foi possível carregar as permissões.', 503)
+  let rolePermissions: string[] = []
+  if (ids.length) {
+    const { data: permissions, error: permissionsError } = await actor.supabase
+      .from('access_permissions')
+      .select('module_name,action_name')
+      .eq('is_active', true)
+      .in('id', ids)
+    if (permissionsError) {
+      console.error('Workspace permission catalog lookup failed:', permissionsError.message)
+      throw new AdminApiError('Não foi possível carregar as permissões.', 503)
+    }
+    rolePermissions = (permissions ?? []).map((permission) => `${permission.module_name}:${permission.action_name}`)
   }
-  const rolePermissions = (permissions ?? []).map((permission) => `${permission.module_name}:${permission.action_name}`)
   const normalizedOverrides = (overrides ?? []).flatMap((override) => {
     const permission = Array.isArray(override.access_permissions) ? override.access_permissions[0] : override.access_permissions
     return permission && (override.effect === 'allow' || override.effect === 'deny')

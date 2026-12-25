@@ -12,7 +12,7 @@ type ClientContactCode = {
 }
 
 type CodeList = { codes: ClientContactCode[] }
-type ClientContactCodeManagerProps = { client: { id: string; legal_name: string }; onClose: () => void }
+type ClientContactCodeManagerProps = { client: { id: string; legal_name: string }; canGenerate: boolean; canRevoke: boolean; onClose: () => void }
 
 async function fetchCodes(url: string): Promise<CodeList> {
   const response = await fetch(url, { cache: 'no-store' })
@@ -33,7 +33,7 @@ async function sendCodeRequest(method: 'POST' | 'DELETE', body: Record<string, s
   return result
 }
 
-export function ClientContactCodeManager({ client, onClose }: ClientContactCodeManagerProps) {
+export function ClientContactCodeManager({ client, canGenerate, canRevoke, onClose }: ClientContactCodeManagerProps) {
   const [saving, setSaving] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [notice, setNotice] = useState('')
@@ -117,8 +117,8 @@ export function ClientContactCodeManager({ client, onClose }: ClientContactCodeM
                   </div>
                   <div className="flex shrink-0 gap-2">
                     {!item.revoked_at && <>
-                      <button type="button" onClick={() => void copyCode(item.code)} aria-label="Copiar código" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-2.5 py-2 text-xs text-slate-300 hover:bg-white/[0.04]"><Copy className="size-3.5" />Copiar</button>
-                      <button type="button" disabled={saving} onClick={() => void revokeCode(item.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-2.5 py-2 text-xs text-rose-300 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="size-3.5" />Revogar</button>
+                      {canGenerate && <button type="button" onClick={() => void copyCode(item.code)} aria-label="Copiar código" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-2.5 py-2 text-xs text-slate-300 hover:bg-white/[0.04]"><Copy className="size-3.5" />Copiar</button>}
+                      {canRevoke && <button type="button" disabled={saving} onClick={() => void revokeCode(item.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 px-2.5 py-2 text-xs text-rose-300 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="size-3.5" />Revogar</button>}
                     </>}
                   </div>
                 </div>
@@ -131,10 +131,10 @@ export function ClientContactCodeManager({ client, onClose }: ClientContactCodeM
 
         <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.06] pt-4">
           <button type="button" onClick={onClose} disabled={saving} className="rounded-lg px-3 py-2 text-xs text-slate-300 disabled:opacity-40">Fechar</button>
-          <button type="button" onClick={() => void generateCode()} disabled={saving || isLoading} className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+          {canGenerate && <button type="button" onClick={() => void generateCode()} disabled={saving || isLoading} className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : data?.codes.some((item) => !item.revoked_at) ? <KeyRound className="size-3.5" /> : <Plus className="size-3.5" />}
             {saving ? 'Gerando...' : 'Gerar código novo'}
-          </button>
+          </button>}
         </div>
       </section>
     </div>
