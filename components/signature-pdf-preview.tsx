@@ -18,6 +18,7 @@ type Props = {
   activeFieldType: 'signature' | 'name' | 'date'
   canMove: boolean
   onPositionChange: (position: SignaturePosition) => void
+  onPlace: (position: SignaturePosition) => void
   onSuggestion: (position: SuggestedPosition | null) => void
 }
 
@@ -45,7 +46,7 @@ function findSuggestedPosition(textBoxes: Array<{ left: number; top: number; rig
   return { page_number: pageNumber, x_percent: best.x_percent, y_percent: best.y_percent, width_percent: widthPercent, height_percent: heightPercent }
 }
 
-export function SignaturePdfPreview({ url, pageNumber, position, suggestion, signaturePreview, fields, activeFieldId, activeFieldType, canMove, onPositionChange, onSuggestion }: Props) {
+export function SignaturePdfPreview({ url, pageNumber, position, suggestion, signaturePreview, fields, activeFieldId, activeFieldType, canMove, onPositionChange, onPlace, onSuggestion }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dragOffset = useRef<{ x: number; y: number } | null>(null)
@@ -140,11 +141,13 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     const container = containerRef.current
     if (!container) return
     const rect = container.getBoundingClientRect()
-    onPositionChange({
+    const nextPosition = {
       ...position,
       x_percent: clamp((event.clientX - rect.left) / rect.width * 100 - position.width_percent / 2, 0, 100 - position.width_percent),
       y_percent: clamp((event.clientY - rect.top) / rect.height * 100 - position.height_percent / 2, 0, 100 - position.height_percent),
-    })
+    }
+    onPositionChange(nextPosition)
+    onPlace(nextPosition)
   }
 
   function startMove(event: PointerEvent<HTMLButtonElement>) {
