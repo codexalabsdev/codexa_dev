@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { AdminApiError } from '@/lib/supabase/server-client'
-import { requireWorkspacePermission } from '@/lib/supabase/workspace-auth'
-import { normalizeWorkspaceRoleName } from '@/lib/workspace-access'
+import { getWorkspacePermissions, requireWorkspacePermission } from '@/lib/supabase/workspace-auth'
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -24,12 +23,17 @@ function fail(error: unknown) {
   return NextResponse.json({ error: 'Não foi possível concluir a operação de códigos.' }, { status: 500 })
 }
 
-async function requireCodeAdmin(action: 'generate_contact_codes' | 'revoke_contact_codes') {
-  const actor = await requireWorkspacePermission('clients', action)
-  if (normalizeWorkspaceRoleName(actor.roleName) !== 'admin') {
-    throw new AdminApiError('Somente a administração pode gerenciar códigos de cliente.', 403)
+async function requireCodePermission(action: 'generate_contact_codes' | 'revoke_contact_codes') {
+  return requireWorkspacePermission('clients', action)
+}
+
+async function requireAnyCodePermission() {
+  try {
+    return await requireCodePermission('generate_contact_codes')
+  } catch (error) {
+    if (!(error instanceof AdminApiError) || error.status !== 403) throw error
+    return requireCodePermission('revoke_contact_codes')
   }
-  return actor
 }
 
 function validClientId(value: unknown): value is string {
@@ -38,7 +42,7 @@ function validClientId(value: unknown): value is string {
 
 export async function GET(request: Request) {
   try {
-    const actor = await requireCodeAdmin('generate_contact_codes')
+    const actor = await requireAnyCodePermission()
     const clientId = new URL(request.url).searchParams.get('clientId')
     if (!validClientId(clientId)) {
       return NextResponse.json({ error: 'Cliente inválido.' }, { status: 400 })
@@ -52,7 +56,12 @@ export async function GET(request: Request) {
       .limit(20)
 
     if (error) throw error
-    return NextResponse.json({ codes: data ?? [] }, { headers: { 'Cache-Control': 'private, no-store' } })
+    const permissions = await getWorkspacePermissions(actor)
+    const canReadCode = permissions.has('*') || permissions.has('clients:generate_contact_codes')
+    const codes = data ?? []
+    return NextResponse.json({
+      codes: canReadCode ? codes : codes.map(({ code: _code, ...item }) => ({ ...item, code: 'Código protegido' })),
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     return fail(error)
   }
@@ -60,7 +69,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireCodeAdmin('generate_contact_codes')
+    const actor = await requireCodePermission('generate_contact_codes')
     let body: CodeRequest
     try {
       body = await request.json() as CodeRequest
@@ -87,7 +96,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const actor = await requireCodeAdmin('revoke_contact_codes')
+    const actor = await requireCodePermission('revoke_contact_codes')
     let body: CodeRequest
     try {
       body = await request.json() as CodeRequest

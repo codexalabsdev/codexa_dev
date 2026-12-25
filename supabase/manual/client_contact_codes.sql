@@ -111,66 +111,6 @@ $$;
 revoke all on function public.issue_client_contact_code(text, uuid) from public, anon, authenticated;
 grant execute on function public.issue_client_contact_code(text, uuid) to service_role;
 
-create or replace function public.prevent_non_admin_client_contact_code_grants()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if exists (
-    select 1
-    from public.access_permissions permission
-    where permission.id = new.permission_id
-      and permission.module_name = 'clients'
-      and permission.action_name in ('generate_contact_codes', 'revoke_contact_codes')
-  ) and not exists (
-    select 1
-    from public.access_roles role
-    where role.id = new.role_id
-      and lower(btrim(role.name)) = 'admin'
-  ) then
-    raise exception using errcode = '42501', message = 'Client contact code permissions are admin-only';
-  end if;
 
-  return new;
-end;
-$$;
-
-drop trigger if exists role_permissions_admin_only_client_codes on public.role_permissions;
-create trigger role_permissions_admin_only_client_codes
-before insert or update on public.role_permissions
-for each row execute function public.prevent_non_admin_client_contact_code_grants();
-
-create or replace function public.prevent_non_admin_client_contact_code_overrides()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if exists (
-    select 1
-    from public.access_permissions permission
-    where permission.id = new.permission_id
-      and permission.module_name = 'clients'
-      and permission.action_name in ('generate_contact_codes', 'revoke_contact_codes')
-  ) and not exists (
-    select 1
-    from public.team_members member
-    where member.id = new.member_id
-      and lower(btrim(member.role_name)) = 'admin'
-  ) then
-    raise exception using errcode = '42501', message = 'Client contact code overrides are admin-only';
-  end if;
-
-  return new;
-end;
-$$;
-
-drop trigger if exists member_permission_admin_only_client_codes on public.workspace_member_permission_overrides;
-create trigger member_permission_admin_only_client_codes
-before insert or update on public.workspace_member_permission_overrides
-for each row execute function public.prevent_non_admin_client_contact_code_overrides();
 
 commit;
