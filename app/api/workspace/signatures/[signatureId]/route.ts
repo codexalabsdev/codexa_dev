@@ -59,7 +59,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (body.full_name !== undefined && (!fullName || fullName.length < 2 || fullName.length > 160)) {
       return NextResponse.json({ error: 'O nome do signatário deve conter entre 2 e 160 caracteres.' }, { status: 400 })
     }
-    if (![pageNumber, x, y, width, height].every(Number.isFinite) || !Number.isInteger(pageNumber) || pageNumber < 1 || x < 0 || y < 0 || width < 1 || height < 1 || x + width > 100 || y + height > 100) {
+    if (body.action !== 'remove' && (![pageNumber, x, y, width, height].every(Number.isFinite) || !Number.isInteger(pageNumber) || pageNumber < 1 || x < 0 || y < 0 || width < 1 || height < 1 || x + width > 100 || y + height > 100)) {
       return NextResponse.json({ error: 'Posição ou dimensões inválidas.' }, { status: 400 })
     }
     const { data: process, error: processError } = await actor.supabase.from('document_signing_processes').select('id,status,page_count,created_by').eq('id', signatureId).maybeSingle()
@@ -73,6 +73,16 @@ export async function PATCH(request: Request, context: RouteContext) {
     const { data: signer, error: signerError } = await signerQuery.maybeSingle()
     if (signerError) throw signerError
     if (!signer || (signer.user_id !== actor.actorId && process.created_by !== actor.actorId)) return NextResponse.json({ error: 'Você não pode preparar o campo deste signatário.' }, { status: 403 })
+    if (body.action === 'remove') {
+      const fieldId = typeof body.field_id === 'string' ? body.field_id : null
+      if (!fieldId) return NextResponse.json({ error: 'Campo não informado.' }, { status: 400 })
+      const { data: removed, error: removeError } = await actor.supabase.from('document_signing_fields').delete().eq('id', fieldId).eq('process_id', signatureId).eq('signer_id', signer.id).eq('status', 'pending').select('id,field_type,page_number').maybeSingle()
+      if (removeError) throw removeError
+      if (!removed) return NextResponse.json({ error: 'Campo pendente não encontrado.' }, { status: 404 })
+      const { error: auditError } = await actor.supabase.from('document_signing_events').insert({ process_id: signatureId, signer_id: signer.id, actor_id: actor.actorId, event_type: 'prepared', event_data: { action: 'field_removed', field_id: removed.id, field_type: removed.field_type, page_number: removed.page_number }, ip_address: getClientAddress(request), user_agent: request.headers.get('user-agent')?.slice(0, 500) || null })
+      if (auditError) throw auditError
+      return NextResponse.json({ ok: true, removed_field_id: removed.id })
+    }
     if (fullName && (signer.user_id === actor.actorId || process.created_by === actor.actorId)) {
       const { error: nameError } = await actor.supabase.from('document_signers').update({ full_name: fullName }).eq('id', signer.id).eq('status', 'pending')
       if (nameError) throw nameError
