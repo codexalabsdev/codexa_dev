@@ -6,20 +6,26 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdf
 
 type SignaturePosition = { x_percent: number; y_percent: number; width_percent: number; height_percent: number }
 type SuggestedPosition = SignaturePosition & { page_number: number }
-type PreviewField = SignaturePosition & { id: string; field_type: 'signature' | 'name' | 'date' | 'text'; field_value: string | null; page_number: number }
+type PreviewField = SignaturePosition & { id: string; signer_id: string; field_type: 'signature' | 'name' | 'date' | 'text'; field_value: string | null; page_number: number; status: string }
 type Props = {
   url: string
   pageNumber: number
   position: SignaturePosition
   suggestion: SuggestedPosition | null
   signaturePreview: string
+  activeSignerId: string
   fields: PreviewField[]
   activeFieldId: string
   activeFieldType: 'signature' | 'name' | 'date' | 'text'
   canMove: boolean
+  canEditText: boolean
+  showFieldOverlays: boolean
   onPositionChange: (position: SignaturePosition) => void
   onPlace: (position: SignaturePosition) => void
   onSuggestion: (position: SuggestedPosition | null) => void
+  onFieldFocus: (fieldId: string) => void
+  onFieldValueChange: (fieldId: string, value: string) => void
+  onFieldValueSave: (fieldId: string, value: string) => void
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -46,11 +52,12 @@ function findSuggestedPosition(textBoxes: Array<{ left: number; top: number; rig
   return { page_number: pageNumber, x_percent: best.x_percent, y_percent: best.y_percent, width_percent: widthPercent, height_percent: heightPercent }
 }
 
-export function SignaturePdfPreview({ url, pageNumber, position, suggestion, signaturePreview, fields, activeFieldId, activeFieldType, canMove, onPositionChange, onPlace, onSuggestion }: Props) {
+export function SignaturePdfPreview({ url, pageNumber, position, suggestion, signaturePreview, activeSignerId, fields, activeFieldId, activeFieldType, canMove, canEditText, showFieldOverlays, onPositionChange, onPlace, onSuggestion, onFieldFocus, onFieldValueChange, onFieldValueSave }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dragOffset = useRef<{ x: number; y: number } | null>(null)
   const resizeStart = useRef<{ pointerX: number; pointerY: number; width: number; height: number } | null>(null)
+  const activeTextFieldRef = useRef<HTMLTextAreaElement>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [containerWidth, setContainerWidth] = useState(720)
   const [error, setError] = useState('')
@@ -88,6 +95,10 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     observer.observe(container)
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    if (canEditText && activeFieldType === 'text') activeTextFieldRef.current?.focus()
+  }, [activeFieldId, activeFieldType, canEditText])
 
   useEffect(() => {
     if (!pdf || !canvasRef.current || containerWidth <= 0) return
@@ -228,15 +239,22 @@ export function SignaturePdfPreview({ url, pageNumber, position, suggestion, sig
     <div className="flex min-h-16 items-center justify-center rounded-xl border border-white/10 bg-[#111722] p-3 text-center text-xs text-slate-400" aria-live="polite">
       {loading ? 'Carregando prévia do documento…' : error || `Página ${pageNumber} de ${pdf?.numPages ?? '—'}`}
     </div>
-    <div ref={containerRef} onClick={placeFieldByClick} className={`relative mx-auto w-full max-w-[840px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl ${canMove ? 'cursor-crosshair' : ''}`}>
+    <div ref={containerRef} onClick={placeFieldByClick} className="relative mx-auto w-full max-w-[840px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl">
       <canvas ref={canvasRef} aria-label={`Página ${pageNumber} do documento`} className="block h-auto w-full" />
-      {pdf && fields.filter((field) => field.page_number === pageNumber && field.id !== activeFieldId).map((field) => <div key={field.id} role="img" aria-label={`Campo de ${field.field_type === 'name' ? 'nome' : field.field_type === 'date' ? 'data' : field.field_type === 'text' ? 'texto' : 'assinatura'}`} className="pointer-events-none absolute grid place-items-center overflow-hidden rounded-sm border border-cyan-700/80 bg-cyan-100/70 px-1 text-center text-[clamp(8px,1vw,11px)] font-medium text-slate-800" style={{ left: `${field.x_percent}%`, top: `${field.y_percent}%`, width: `${field.width_percent}%`, height: `${field.height_percent}%` }}>{field.field_type === 'name' ? 'Nome do signatário' : field.field_type === 'date' ? 'Data da assinatura' : field.field_type === 'text' ? (field.field_value || 'Texto') : signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="size-full object-contain" /> : 'Assinatura'}</div>)}
-      {pdf && canMove && suggestion?.page_number === pageNumber && <div aria-hidden="true" className="pointer-events-none absolute rounded-md border-2 border-dashed border-violet-600 bg-violet-300/20" style={{ left: `${suggestion.x_percent}%`, top: `${suggestion.y_percent}%`, width: `${suggestion.width_percent}%`, height: `${suggestion.height_percent}%` }}><span className="absolute -top-5 left-0 rounded bg-violet-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Sugestão</span></div>}
-      {pdf && canMove && <div data-signature-field-control="true" className="absolute rounded-md border-2 border-cyan-600 bg-cyan-200/55 shadow-[0_1px_8px_rgba(8,145,178,.3)]" style={markerStyle}>
-        <button type="button" aria-label={`Campo de ${activeFieldType === 'name' ? 'nome' : activeFieldType === 'date' ? 'data' : activeFieldType === 'text' ? 'texto' : 'assinatura'}. Arraste para mover ou use as setas do teclado.`} title="Arraste para mover · clique no documento para posicionar" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute inset-0 touch-none cursor-move select-none overflow-hidden rounded-[inherit] text-left text-[clamp(9px,1.2vw,13px)] font-semibold text-cyan-950 outline-none focus-visible:ring-2 focus-visible:ring-cyan-500">{activeFieldType === 'signature' && signaturePreview ? <img src={signaturePreview} alt="Prévia da assinatura neste campo" className="pointer-events-none size-full object-contain" /> : <span className="px-2" aria-hidden="true">{activeFieldType === 'name' ? 'Nome · mover' : activeFieldType === 'date' ? 'Data · mover' : activeFieldType === 'text' ? (fields.find((field) => field.id === activeFieldId)?.field_value || 'Texto · mover') : 'Assinatura · mover'}</span>}</button>
-        <button type="button" aria-label="Redimensionar campo" title="Arraste para ajustar largura e altura" onPointerDown={startResize} onPointerMove={resize} onPointerUp={stopMove} onPointerCancel={stopMove} className="absolute bottom-0 right-0 size-6 touch-none cursor-nwse-resize rounded-tl-md border-l-2 border-t-2 border-cyan-700 bg-cyan-700 text-[10px] font-bold text-white shadow">↘</button>
+      {pdf && canMove && <div data-signature-field-control="true" className="absolute" style={markerStyle}>
+        <button type="button" aria-label={`Campo de ${activeFieldType === 'name' ? 'nome' : activeFieldType === 'date' ? 'data' : activeFieldType === 'text' ? 'texto' : 'assinatura'}. Arraste para mover ou use as setas do teclado.`} title="Arraste para mover · clique no documento para posicionar" onPointerDown={startMove} onPointerMove={move} onPointerUp={stopMove} onPointerCancel={stopMove} onKeyDown={moveWithKeyboard} className="absolute inset-0 touch-none cursor-move select-none opacity-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-500" />
+        <button type="button" aria-label="Redimensionar campo" title="Arraste para ajustar largura e altura" onPointerDown={startResize} onPointerMove={resize} onPointerUp={stopMove} onPointerCancel={stopMove} className="absolute bottom-0 right-0 size-6 touch-none cursor-nwse-resize opacity-0 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-500" />
       </div>}
-      {pdf && !canMove && <div role="img" aria-label={signaturePreview ? 'Prévia da assinatura no documento' : 'Campo de assinatura no documento'} className="pointer-events-none absolute overflow-hidden rounded-md border-2 border-cyan-600 bg-cyan-200/55" style={markerStyle}>{signaturePreview && <img src={signaturePreview} alt="" className="size-full object-contain" />}</div>}
+      {pdf && showFieldOverlays && fields.filter((field) => field.page_number === pageNumber).map((field) => {
+        const fieldStyle = { left: `${field.x_percent}%`, top: `${field.y_percent}%`, width: `${field.width_percent}%`, height: `${field.height_percent}%` }
+        const canEditField = canEditText && field.signer_id === activeSignerId && field.status === 'pending'
+        const fieldLabel = field.field_type === 'name' ? 'nome' : field.field_type === 'date' ? 'data' : field.field_type === 'text' ? 'texto' : 'assinatura'
+
+        if (field.field_type === 'text' && canEditField) return <textarea key={field.id} ref={field.id === activeFieldId ? activeTextFieldRef : undefined} aria-label={`Campo de texto na página ${field.page_number}`} data-signature-field-control="true" value={field.field_value ?? ''} maxLength={500} rows={1} onFocus={() => onFieldFocus(field.id)} onChange={(event) => onFieldValueChange(field.id, event.target.value.slice(0, 500))} onBlur={(event) => onFieldValueSave(field.id, event.currentTarget.value)} className="absolute resize-none overflow-hidden whitespace-pre-wrap border-0 bg-transparent p-0 text-[clamp(8px,1vw,11px)] leading-tight text-slate-900 caret-slate-900 outline-none shadow-none focus:ring-0" style={fieldStyle} />
+        if (field.field_type === 'text' && field.field_value) return <div key={field.id} data-signature-field-control="true" aria-label={`Texto preenchido no campo de ${fieldLabel}`} className="pointer-events-auto absolute overflow-hidden whitespace-pre-wrap text-[clamp(8px,1vw,11px)] leading-tight text-slate-900" style={fieldStyle}>{field.field_value}</div>
+        if (field.field_type === 'signature' && signaturePreview && field.signer_id === activeSignerId) return <div key={field.id} data-signature-field-control="true" className="pointer-events-auto absolute overflow-hidden" style={fieldStyle}><img src={signaturePreview} alt="Prévia da assinatura neste campo" className="size-full object-contain" /></div>
+        return <div key={field.id} data-signature-field-control="true" aria-hidden="true" className="pointer-events-auto absolute" style={fieldStyle} />
+      })}
     </div>
   </div>
 }
